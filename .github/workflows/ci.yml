@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Every Monday 06:00 UTC — after a typical race weekend — retrain on fresh data
+    - cron: "0 6 * * 1"
+  workflow_dispatch: {}
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint (ruff)
+        run: |
+          pip install ruff
+          ruff check src/ tests/ --exit-zero  # report only; flip to enforce once codebase is clean
+
+      - name: Run unit tests
+        run: pytest tests/ -v
+
+  retrain:
+    # Only runs on the weekly schedule or a manual trigger — not on every PR,
+    # since ingestion hits an external API and shouldn't run per-commit.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore FastF1 cache
+        uses: actions/cache@v4
+        with:
+          path: fastf1_cache
+          key: fastf1-cache-${{ github.run_id }}
+          restore-keys: fastf1-cache-
+
+      - name: Ingest latest season
+        run: python -m src.ingest.fetch_fastf1_data --seasons 2025 2026
+
+      - name: Build features
+        run: python -m src.features.build_features
+
+      - name: Train model
+        run: python -m src.models.train
+
+      - name: Evaluate / backtest
+        run: python -m src.models.evaluate
+
+      - name: Upload trained model artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: models/model.pkl
+
+      - name: Upload MLflow run data
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlruns
+          path: mlruns/

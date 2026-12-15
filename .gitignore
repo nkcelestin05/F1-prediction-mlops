@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.egg-info/
+
+# Data & cache (regenerate via pipeline, don't commit raw data)
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+fastf1_cache/
+
+# Models & experiments
+models/*.pkl
+models/reference_predictions.*
+mlruns/
+mlartifacts/
+
+# Logs
+*.log
+
+# Env
+.env
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
