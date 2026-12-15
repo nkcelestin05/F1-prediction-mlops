@@ -15,10 +15,10 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
@@ -44,10 +44,10 @@ jobs:
     # FastF1's 500 calls/hour cap take ~2-3 hours. Later runs only fetch new races.
     timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
@@ -56,7 +56,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore FastF1 cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: fastf1_cache
           key: fastf1-cache-${{ github.run_id }}
@@ -70,7 +70,7 @@ jobs:
       - name: Save FastF1 cache
         # Saved even if a later step fails, so the slow first download isn't lost.
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: fastf1_cache
           key: fastf1-cache-${{ github.run_id }}
@@ -92,7 +92,7 @@ jobs:
         run: python -m src.models.train --all-data
 
       - name: Upload trained model
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: model
           path: |
@@ -104,7 +104,7 @@ jobs:
 
       - name: Upload MLflow run data
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mlruns
           path: mlruns/
