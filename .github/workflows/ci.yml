@@ -6,8 +6,9 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    # Every Monday 06:00 UTC — after a typical race weekend — retrain on fresh data
-    - cron: "0 6 * * 1"
+    # Mondays 06:00 UTC, March–December only (the F1 season). Off-season runs
+    # would have no new races to learn from. Run it by hand via workflow_dispatch.
+    - cron: "0 6 * 3-12 1"
   workflow_dispatch: {}
 
 jobs:
@@ -39,6 +40,9 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: lint-and-test
     runs-on: ubuntu-latest
+    # The FIRST run starts with an empty FastF1 cache: all seasons from 2022 at
+    # FastF1's 500 calls/hour cap take ~2-3 hours. Later runs only fetch new races.
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
 
@@ -52,31 +56,54 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore FastF1 cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: fastf1_cache
           key: fastf1-cache-${{ github.run_id }}
           restore-keys: fastf1-cache-
 
-      - name: Ingest latest season
-        run: python -m src.ingest.fetch_fastf1_data --seasons 2025 2026
+      - name: Ingest every season from 2022 to now
+        # All seasons every time: ingestion rewrites the data files, and cached
+        # sessions load without API calls.
+        run: python -m src.ingest.fetch_fastf1_data --seasons $(seq 2022 $(date +%Y))
+
+      - name: Save FastF1 cache
+        # Saved even if a later step fails, so the slow first download isn't lost.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: fastf1_cache
+          key: fastf1-cache-${{ github.run_id }}
 
       - name: Build features
         run: python -m src.features.build_features
 
-      - name: Train model
-        run: python -m src.models.train
+      - name: Holdout backtest (fixed benchmark, logged to MLflow)
+        run: |
+          python -m src.models.train
+          python -m src.models.evaluate
 
-      - name: Evaluate / backtest
-        run: python -m src.models.evaluate
+      - name: Quality gate — walk-forward on the last 10 races
+        # Fails the job (and skips the upload) if the classifier is more than
+        # 10 points of top-3 hit rate below "top 3 on the grid" on recent races.
+        run: python scripts/walk_forward.py --last 10 --gate-tolerance 0.10 --output-json models/quality_gate.json
 
-      - name: Upload trained model artifact
+      - name: Train production model on all data
+        run: python -m src.models.train --all-data
+
+      - name: Upload trained model
         uses: actions/upload-artifact@v4
         with:
           name: model
-          path: models/model.pkl
+          path: |
+            models/model.pkl
+            models/ranker.pkl
+            models/reference_predictions.npy
+            models/reference_predictions.json
+            models/quality_gate.json
 
       - name: Upload MLflow run data
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mlruns

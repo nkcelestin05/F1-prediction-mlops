@@ -139,3 +139,24 @@ def test_backtest_blocked_when_model_trained_on_holdout(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluate, "RANKER_FILE", meta)
     (tmp_path / "f.parquet").write_text("")
     assert evaluate.backtest() is None  # refuses before even reading features
+
+
+def test_walk_forward_selects_last_races_across_seasons():
+    from scripts.walk_forward import select_races
+
+    df = pd.concat([_race(s, r, [1, 2, 3], [1, 2, 3]) for s in (2025, 2026) for r in (1, 2, 3)])
+    assert select_races(df, last=4) == [(2025, 3), (2026, 1), (2026, 2), (2026, 3)]
+    assert select_races(df, season=2025) == [(2025, 1), (2025, 2), (2025, 3)]
+
+
+def test_quality_gate_fails_only_beyond_tolerance():
+    from scripts.walk_forward import gate
+
+    def summary(clf, grid):
+        return pd.DataFrame({"scorer": ["classifier", "ranker", "grid baseline"],
+                             "top3_hit_rate": [clf, 0.5, grid]})
+
+    assert gate(summary(0.62, 0.59), 0.10)[0]        # ahead of the grid
+    assert gate(summary(0.55, 0.62), 0.10)[0]        # 7 points behind: within tolerance
+    passed, delta = gate(summary(0.45, 0.62), 0.10)  # 17 points behind: fail
+    assert not passed and delta == pytest.approx(-0.17)

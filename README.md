@@ -13,7 +13,8 @@ This one is built the way a production ML system actually gets shipped:
 - **Reproducible data pipeline** — versioned ingestion from the [FastF1](https://docs.fastf1.dev/) API
 - **Feature store pattern** — deterministic, testable feature engineering
 - **Experiment tracking** — MLflow for every training run
-- **CI/CD** — GitHub Actions retrains and evaluates the model automatically
+- **CI/CD** — GitHub Actions runs the tests on every push, and every Monday of the
+  season it retrains the model, which is published only if it passes a quality gate
 - **Served via API** — FastAPI + Docker, ready to deploy anywhere
 - **Evaluation harness** — backtesting across seasons, not just a single train/test split
 
@@ -287,7 +288,14 @@ f1-prediction-mlops/
 - [x] Add prediction drift monitoring: each race's predicted probabilities are compared with the training distribution (PSI + KS test) and logged to MLflow. Run `python -m src.monitoring.drift` to replay the holdout season. Runs automatically in `predict_upcoming`.
 - [x] Add a Streamlit dashboard for live race-weekend predictions (see [Dashboard](#dashboard))
 - [ ] Add SHAP-based explainability to the API response
-- [ ] Wire GitHub Actions to retrain automatically after each race (cron on Mondays)
+- [x] Wire GitHub Actions to retrain automatically after each race. Mondays
+  March–December: ingest all seasons (FastF1 cache kept between runs), holdout
+  backtest, then a **quality gate**. The gate is a walk-forward over the last 10
+  races (`scripts/walk_forward.py --last 10 --gate-tolerance 0.10`), and the job
+  fails if the classifier falls more than 10 points of top-3 hit rate below the
+  grid baseline. Only then is the `--all-data` model trained and uploaded as a
+  build artifact. The first run, with an empty cache, takes about 2–3 hours
+  because of FastF1's rate limit. Deployment of the artifact isn't automated yet.
 
 ## Data source
 
